@@ -40,6 +40,8 @@ int main() {
         expect(!scan(args, path), "reject unsupported/malformed command line");
 
     const RuntimeConfig compiled = makeDefaultRuntimeConfig();
+    expect(compiled.lensing.astrometry_use_sip == 0,
+           "the default Gaia projection keeps SIP disabled");
     ProcessConfig::RuntimeOptions legacy;
     expect(LegacyRuntimeAdapter::convert(compiled, legacy, error),
            "compiled configuration must be accepted by legacy adapter: " + error);
@@ -99,6 +101,7 @@ int main() {
              "[process]\nrun_process_fd = invalid\n",
              "[init]\nnot_a_real_key = 1\n",
              "[lensing]\npixel_size =\n",
+             "[lensing]\nastrometry_use_sip = true\n",
              "[missing]\nanything = 1\n"}) {
         RuntimeConfig candidate = compiled;
         expect(!applyRuntimeConfigText(bad, "invalid.ini", candidate, error),
@@ -209,6 +212,7 @@ int main() {
         "chipnx = 4096\n"
         "chipny = 2048\n"
         "astrometry_trivial = 1\n"
+        "astrometry_use_sip = 1\n"
         "astrometry_cat_type = 2\n"
         "include_flat = 1\n"
         "include_mask = 3\n"
@@ -235,6 +239,7 @@ int main() {
     CHECK_SCIENCE(chipnx, 4096);
     CHECK_SCIENCE(chipny, 2048);
     CHECK_SCIENCE(ASTROMETRY_trivial, 1);
+    CHECK_SCIENCE(ASTROMETRY_use_sip, 1);
     CHECK_SCIENCE(AstroCatType, 2);
     CHECK_SCIENCE(include_FLAT, 1);
     CHECK_SCIENCE(include_Mask, 3);
@@ -252,6 +257,18 @@ int main() {
     expect(makeDefaultRuntimeConfig().lensing.pixel_size == compiled.lensing.pixel_size
            && makeDefaultRuntimeConfig().lensing.nmax_chip == compiled.lensing.nmax_chip,
            "compiled factory defaults stay stable after runtime overrides");
+
+    expect(applyRuntimeConfigText("[lensing]\nastrometry_use_sip = 0\n",
+                                  "science.ini", config, error)
+           && validateRuntimeConfig(config, error),
+           "accept an explicit return to the linear Gaia projection");
+    RuntimeScientificOverrides::apply(config);
+    expect(LensingConfig::ASTROMETRY_use_sip == 0,
+           "an explicit zero disables the SIP projection");
+    config.lensing.astrometry_use_sip = 2;
+    expect(!validateRuntimeConfig(config, error)
+           && error.find("astrometry_use_sip") != std::string::npos,
+           "reject unsupported SIP switch values");
 
     config = compiled;
     expect(applyRuntimeConfigText(

@@ -17,6 +17,7 @@ namespace LensingConfig {
 
     // Stage control parameters
     constexpr int ASTROMETRY_trivial = 0;  // Use Gaia astrometry; one selects identity mapping.
+    constexpr int ASTROMETRY_use_sip = 0;  // Use FITS SIP distortion for the initial Gaia projection when one.
     // Configuration: Astrometric reference catalog layout
     constexpr int AstroCatType = 1;        // Select legacy large Gaia tiles (1) or repartitioned 1-degree tiles (2).
     constexpr int PROCESS_stage =          // Prime-product stage selector.
@@ -261,6 +262,8 @@ namespace LensingConfig {
     // ==========================================
     static_assert(AstroCatType == 1 || AstroCatType == 2,
                 "AstroCatType must be 1 or 2");
+    static_assert(ASTROMETRY_use_sip == 0 || ASTROMETRY_use_sip == 1,
+                  "ASTROMETRY_use_sip must be 0 or 1");
     static_assert(PreprocsType == 1 || PreprocsType == 2,
                   "PreprocsType must be 1 or 2");
     static_assert(NstampType >= 1 && NstampType <= 3,

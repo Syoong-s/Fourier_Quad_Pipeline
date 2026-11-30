@@ -18,6 +18,7 @@
 #define chipnx FQ_COMPILED_chipnx
 #define chipny FQ_COMPILED_chipny
 #define ASTROMETRY_trivial FQ_COMPILED_ASTROMETRY_trivial
+#define ASTROMETRY_use_sip FQ_COMPILED_ASTROMETRY_use_sip
 #define AstroCatType FQ_COMPILED_AstroCatType
 #define include_FLAT FQ_COMPILED_include_FLAT
 #define include_Mask FQ_COMPILED_include_Mask
@@ -40,6 +41,7 @@
 #undef chipnx
 #undef chipny
 #undef ASTROMETRY_trivial
+#undef ASTROMETRY_use_sip
 #undef AstroCatType
 #undef include_FLAT
 #undef include_Mask
@@ -63,6 +65,7 @@ inline int N_CCD = FQ_COMPILED_N_CCD;
 inline int chipnx = FQ_COMPILED_chipnx;
 inline int chipny = FQ_COMPILED_chipny;
 inline int ASTROMETRY_trivial = FQ_COMPILED_ASTROMETRY_trivial;
+inline int ASTROMETRY_use_sip = FQ_COMPILED_ASTROMETRY_use_sip;
 inline int AstroCatType = FQ_COMPILED_AstroCatType;
 inline int include_FLAT = FQ_COMPILED_include_FLAT;
 inline int include_Mask = FQ_COMPILED_include_Mask;

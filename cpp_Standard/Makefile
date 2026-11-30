@@ -86,4 +86,15 @@ config-test:
 	    src/RuntimeScientificOverrides.cpp tests/RuntimeConfigTest.cpp -o "$$test_bin"; \
 	    "$$test_bin"
 
-.PHONY: all clean config-test
+# Exercise Stage 1 with the same objects and scientific libraries as the pipeline.
+stage1-test: $(filter-out main.o,$(OBJS))
+	@set -eu; test_dir=$$(mktemp -d /tmp/fq-stage1-tests-XXXXXX); \
+	    trap 'rm -rf "$$test_dir"' EXIT; \
+	    $(AR) rcs "$$test_dir/pipeline.a" $^; \
+	    for test in FitsSipHeaderTest AstrometryDynamicCapacityTest EntropyDefectMaskTest; do \
+	        $(CXX) $(CPPFLAGS) $(filter-out -MMD -MP,$(CXXFLAGS)) $(LDFLAGS) \
+	            "tests/$$test.cpp" "$$test_dir/pipeline.a" $(LDLIBS) -o "$$test_dir/$$test"; \
+	        "$$test_dir/$$test"; \
+	    done
+
+.PHONY: all clean config-test stage1-test

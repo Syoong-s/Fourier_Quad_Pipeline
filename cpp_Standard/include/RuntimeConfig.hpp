@@ -72,6 +72,7 @@ struct LensingRuntimeConfig {
     int chipnx{};
     int chipny{};
     int astrometry_trivial{};
+    int astrometry_use_sip{};
     int astrometry_cat_type{};
     int include_flat{};
     int include_mask{};

@@ -16,6 +16,7 @@ void apply(const RuntimeConfig& config) {
     LensingConfig::chipnx = v.chipnx;
     LensingConfig::chipny = v.chipny;
     LensingConfig::ASTROMETRY_trivial = v.astrometry_trivial;
+    LensingConfig::ASTROMETRY_use_sip = v.astrometry_use_sip;
     LensingConfig::AstroCatType = v.astrometry_cat_type;
     LensingConfig::include_FLAT = v.include_flat;
     LensingConfig::include_Mask = v.include_mask;
