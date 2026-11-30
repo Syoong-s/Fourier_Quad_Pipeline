@@ -15,3 +15,11 @@
 *.sif binary
 *.o binary
 *.mod binary
+
+# Archive the production build and omit checkout-only test suites.
+test export-ignore
+tests export-ignore
+/cpp_Standard/GNUmakefile export-ignore
+/cpp_docker/scripts/check-public-repo.sh export-ignore
+/f77_docker/scripts/check-public-repo.sh export-ignore
+/f77_docker/scripts/verify-image.sh export-ignore

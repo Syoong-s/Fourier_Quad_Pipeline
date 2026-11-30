@@ -111,6 +111,7 @@ The raw one-based coordinate defaults are RA `5`, Dec `6`, ZP `17`; pass-through
 | `chipnx` | Physical CCD width in pixels; positive. [positive integer] |
 | `chipny` | Physical CCD height in pixels; positive. [positive integer] |
 | `astrometry_trivial` | Astrometry: 0 for Gaia, 1 for identity mapping. |
+| `astrometry_use_sip` | Set to `1` in the native INI to use FITS SIP distortion for the CCD sky footprint and the predicted Gaia pixel positions in Stage 1. The default `0` uses the existing projection. |
 | `astrometry_cat_type` | Gaia layout: 1 for legacy large tiles, 2 for one-degree tiles. |
 | `include_flat` | Super-flat correction: 0 off, 1 on. |
 | `include_mask` | Mask mode: 0, 1, 2 or 3. |
@@ -120,7 +121,9 @@ The raw one-based coordinate defaults are RA `5`, Dec `6`, ZP `17`; pass-through
 | `psf_type` | PSF model: 1 local polynomial, 2 hybrid. |
 | `psf_ms` | PCA/multi-scale PSF reconstruction: 0 off, 1 on. |
 
-**Compiled DECam-like defaults:** `pixel_size = 0.2628`, `nmax_chip = 62`, `chipnx = 2046`, `chipny = 4094`, `ccd_split = 2`, `astrometry_trivial = 0`, `astrometry_cat_type = 1`, `include_flat = 0`, `include_mask = 2`, `ext_cat = 1`, `ext_psf = 0`, `deblending = 1`, `psf_type = 1`, `psf_ms = 0`. Check real FITS detector geometry before changing the camera fields.
+**Compiled DECam-like defaults:** `pixel_size = 0.2628`, `nmax_chip = 62`, `chipnx = 2046`, `chipny = 4094`, `ccd_split = 2`, `astrometry_trivial = 0`, `astrometry_use_sip = 0`, `astrometry_cat_type = 1`, `include_flat = 0`, `include_mask = 2`, `ext_cat = 1`, `ext_psf = 0`, `deblending = 1`, `psf_type = 1`, `psf_ms = 0`. Check real FITS detector geometry before changing the camera fields.
+
+When `[lensing].astrometry_use_sip` is `1`, plain `TAN` headers use the usual projection without a warning. For a valid `TAN-SIP` header, Stage 1 numerically inverts the forward `A` and `B` polynomials. The optional inverse polynomials `AP` and `BP` must appear together and provide the initial estimate. If the axis types disagree or the SIP metadata are incomplete or invalid, Stage 1 reports the exposure, CCD, image path and reason on `stderr` and uses the existing projection for that image.
 
 ## Compiled-only scientific settings
 

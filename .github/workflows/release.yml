@@ -80,12 +80,31 @@ jobs:
             echo 'Unexpected path in f77 archive' >&2
             exit 1
           fi
-          # Only the initializer's own README is allowed inside the ZIPs.
+          # Verify the filtered checkout-only files and the documentation allowlist.
           for archive in artifacts/*.zip; do
+            if unzip -Z1 "$archive" | grep -E '(^|/)(tests?/|GNUmakefile$)'; then
+              echo "Unexpected test content in $archive" >&2
+              exit 1
+            fi
             if unzip -Z1 "$archive" \
                 | grep -E '(^doc/|\.md$)' \
                 | grep -vFx 'init_program/README.md'; then
               echo "Unexpected documentation file in $archive" >&2
+              exit 1
+            fi
+          done
+          for bundle in cpp_Standard f77; do
+            makefile=$(unzip -p "artifacts/${bundle}-${RELEASE_TAG}.zip" "${bundle}/Makefile")
+            if awk '
+              /^[[:space:]]*#/ { next }
+              /(^|[^[:alnum:]_])tests?\// ||
+                  (!/^\t/ && tolower($0) ~ /(^|[-_:[:space:]])tests?([-_:[:space:]]|$)/) {
+                print
+                found = 1
+              }
+              END { exit !found }
+            ' <<< "$makefile"; then
+              echo "Unexpected test rule or dependency in ${bundle}/Makefile" >&2
               exit 1
             fi
           done
