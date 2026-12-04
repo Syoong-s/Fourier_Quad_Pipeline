@@ -3,6 +3,7 @@
 #include "process_main/PSFModelState.hpp"
 #include "process_main/PSFCandidateQuality.hpp"
 #include "process_main/PSFStarSelection.hpp"
+#include "process_main/PSFMorphology.hpp"
 #include "process_main/OutputFile.hpp"
 #include "process_main/MPIFailure.hpp"
 #include "general/OutputLayout.hpp"
@@ -20,6 +21,8 @@
 #include <Eigen/Dense>
 #include <iostream>
 #include <fstream>
+#include <filesystem>
+#include <utility>
 #include <sstream>
 #include <iomanip>
 #include <cmath>
@@ -245,7 +248,7 @@ namespace PSFModel {
             return plot_bottom - value / y_max * plot_height;
         };
 
-        const std::string filename = dirOutput + "/stamps/svg_StarLocus/"
+        const std::string filename = dirOutput + "/" + OutputLayout::STAR_LOCUS_SVG_DIRECTORY + "/"
             + exposure + "_locus.svg";
         MainIO::OutputFile output(filename);
         output << std::fixed << std::setprecision(6);
@@ -1285,12 +1288,129 @@ namespace PSFModel {
     }
 
     // ==========================================
+    // Function: Locate the CCD map alongside the exposure locus diagnostic
+    // Method: Use the complete chip prefix so multiple chips and MPI ranks have distinct files.
+    // ==========================================
+    static std::string morphologyMapPath(const std::string& dirOutput, const std::string& prefix) {
+        return dirOutput + "/" + OutputLayout::STAR_LOCUS_SVG_DIRECTORY + "/"
+            + prefix + "_type4_morphology.svg";
+    }
+
+    // ==========================================
+    // Function: Discard a previous map when this run has no provisional sample
+    // Method: Remove only this chip's Type 4 product and identify the skipped stage in the log.
+    // ==========================================
+    static void clearMorphologyMap(const std::string& dirOutput, const std::string& prefix,
+                                   const char* reason) {
+        const std::string path = morphologyMapPath(dirOutput, prefix);
+        std::error_code error;
+        std::filesystem::remove(path, error);
+        if (error) MainIO::failOutput("remove stale Type 4 morphology map", path, error.message());
+        std::cout << "PSF_MORPHOLOGY chip=" << prefix << " proposed=0 status=" << reason << '\n';
+    }
+
+    // ==========================================
+    // Function: Plot four morphology residuals at their detector coordinates
+    // Method: Scale each panel by its own cut and show the independent morphology decision on hover.
+    // ==========================================
+    static void writeMorphologyMap(
+        const std::string& path, const std::string& prefix, int nx, int ny,
+        const std::vector<Internal::MorphologyCandidate>& candidates,
+        const Internal::MorphologyResult& result) {
+        const std::array<const char*, 4> labels{
+            "Local ellipticity", "Field ellipticity", "Local power", "Field power"};
+        MainIO::OutputFile out(path);
+        out << "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"960\" height=\"460\" "
+               "viewBox=\"0 0 960 460\" font-family=\"sans-serif\" font-size=\"14\">\n"
+               "<rect width=\"960\" height=\"460\" fill=\"white\"/>\n"
+               "<text x=\"14\" y=\"22\" font-size=\"18\">"
+            << escapeSVGText(prefix) << " &#8212; Type 4 morphology (before chip minimum and PRESS)</text>\n"
+               "<text x=\"14\" y=\"46\">" << result.status << " &#183; "
+            << candidates.size() << " candidates &#183; CCD " << nx << " &#215; " << ny
+            << " pixels &#183; x increases right, y increases up</text>\n";
+        if (nx > 0 && ny > 0) {
+            const double scale = std::min(208.0 / nx, 289.0 / ny);
+            const double width = nx * scale, height = ny * scale;
+            for (std::size_t panel = 0; panel < labels.size(); ++panel) {
+                const double center = 120.0 + 240.0 * panel;
+                const double left = center - width / 2.0, bottom = 243.0 + height / 2.0;
+                const double cut = result.cuts[panel];
+                out << "<text x=\"" << center << "\" y=\"69\" text-anchor=\"middle\">"
+                    << labels[panel] << "</text>\n"
+                       "<text x=\"" << center << "\" y=\"88\" text-anchor=\"middle\">cut = "
+                    << cut << "</text>\n<rect x=\"" << left << "\" y=\"" << bottom - height
+                    << "\" width=\"" << width << "\" height=\"" << height
+                    << "\" fill=\"#f8fafc\" stroke=\"#94a3b8\"/>\n";
+                for (std::size_t i = 0; i < candidates.size(); ++i) {
+                    const auto& star = candidates[i];
+                    if (!std::isfinite(star.x) || !std::isfinite(star.y)) continue;
+                    const double score = result.scores[i][panel];
+                    const bool valid = std::isfinite(cut) && cut > 0.0 && std::isfinite(score);
+                    const bool high = valid && score > cut;
+                    const char* color = !valid ? "#87929f" : high ?
+                        (result.rejected[i] ? "#b91c1c" : "#c47b00") : "#185e93";
+                    const double opacity = valid && !high ? 0.30 + 0.70 * score / cut : 1.0;
+                    out << "<circle cx=\"" << left + star.x * scale << "\" cy=\""
+                        << bottom - star.y * scale << "\" r=\"" << (high ? 3.2 : 2.1)
+                        << "\" fill=\"" << color << "\" fill-opacity=\"" << opacity
+                        << "\"><title>x=" << star.x << ", y=" << star.y
+                        << ", " << labels[panel] << "=" << score << ", cut=" << cut
+                        << ", morphology=" << (result.rejected[i] ? "rejected" : "retained")
+                        << "</title></circle>\n";
+                }
+            }
+        }
+        out << "<text x=\"14\" y=\"417\"><tspan fill=\"#185e93\">Blue: within cut</tspan>"
+               " (darker near cut) &#183; <tspan fill=\"#a36100\">Amber: above cut, retained</tspan>"
+               " &#183; <tspan fill=\"#b91c1c\">Red: above cut, rejected</tspan>"
+               " &#183; <tspan fill=\"#667381\">Gray: unavailable</tspan></text>\n"
+               "<text x=\"14\" y=\"441\">Hover over a source for its CCD coordinates, residual, "
+               "cut and selection decision.</text>\n</svg>\n";
+    }
+
+    // ==========================================
+    // Function: Check a frozen Type 4 list against spatial PSF predictions
+    // Method: Borrow normalized candidate windows and apply confirmed flags only after scoring the chip.
+    // ==========================================
+    static void applyChipMorphology(const std::string& imageFile, const std::string& dirOutput,
+                                    const ChipPSFState& chip, std::vector<bool>& proposed) {
+        const std::string prefix = UniversalUtils::getPrefix(imageFile);
+        std::vector<Internal::MorphologyCandidate> candidates;
+        std::vector<std::size_t> indices;
+        for (std::size_t i = 0; i < proposed.size(); ++i) {
+            if (!proposed[i]) continue;
+            const ChipPSFState::StarRow& star = chip.stars[i];
+            candidates.push_back({star[1], star[2], star[8], star[9], &chip.selection[i].chi_window});
+            indices.push_back(i);
+        }
+        if (candidates.empty()) {
+            clearMorphologyMap(dirOutput, prefix, "NO_PROPOSALS");
+            return;
+        }
+        int nx = 0, ny = 0;
+        if (!FitsIO::readPara(Universalblock::normFilename(imageFile, dirOutput), nx, ny)) {
+            nx = ny = 0;
+        }
+        const Internal::MorphologyResult result = Internal::checkType4Morphology(candidates, nx, ny);
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            if (result.rejected[i]) proposed[indices[i]] = false;
+        }
+        writeMorphologyMap(morphologyMapPath(dirOutput, prefix), prefix, nx, ny, candidates, result);
+        std::cout << "PSF_MORPHOLOGY chip=" << prefix << " proposed=" << candidates.size()
+                  << " rejected=" << std::count(result.rejected.begin(), result.rejected.end(), true)
+                  << " status=" << result.status
+                  << " local_e_cut=" << result.cuts[0] << " field_e_cut=" << result.cuts[1]
+                  << " local_power_cut=" << result.cuts[2] << " field_power_cut=" << result.cuts[3]
+                  << '\n';
+    }
+
+    // ==========================================
     // Function: Commit one direct adaptive pre-PRESS survivor collection
-    // Method: Validate original indices, enforce the chip minimum atomically,
-    //         update legacy flags, and release every rejected temporary cache.
+    // Method: Check spatial morphology on the provisional list, enforce the chip
+    //         minimum, then update legacy flags and release rejected caches.
     // ==========================================
     static void commitAdaptivePairSelection(
-        int nchip,
+        int nchip, const std::vector<std::string>& imageFiles, const std::string& dirOutput,
         const ActiveIndicesByChip& proposed_indices,
         ExposurePSFState& state) {
         for (int chip_index = 0; chip_index < nchip; ++chip_index) {
@@ -1304,10 +1424,10 @@ namespace PSFModel {
                     }
                 }
             }
-            const int proposed_count = static_cast<int>(std::count(
-                proposed.begin(), proposed.end(), true));
-            const bool keep_chip =
-                proposed_count >= LensingConfig::nstar_min_local;
+            const int proposed_count = static_cast<int>(std::count(proposed.begin(), proposed.end(), true));
+            applyChipMorphology(imageFiles[chip_index], dirOutput, chip, proposed);
+            const int morphology_count = static_cast<int>(std::count(proposed.begin(), proposed.end(), true));
+            const bool keep_chip = morphology_count >= LensingConfig::nstar_min_local;
             for (int star_index = 0; star_index < nstar; ++star_index) {
                 Internal::StarSelectionState& selection =
                     chip.selection[star_index];
@@ -1321,7 +1441,7 @@ namespace PSFModel {
             }
             std::cout << "PSF_ADAPTIVE_CHIP chip=" << (chip_index + 1)
                       << " proposed=" << proposed_count
-                      << " retained=" << (keep_chip ? proposed_count : 0)
+                      << " retained=" << (keep_chip ? morphology_count : 0)
                       << " decision="
                       << (keep_chip ? "KEEP" : "REJECT_MINIMUM")
                       << std::endl;
@@ -1365,12 +1485,12 @@ namespace PSFModel {
     // ==========================================
     // Function: Select minChi survivors with adaptive pair/fraction elbows
     // Method: Estimate an exposure pair-chi cut, recompute same-chip finite
-    //         pairs into per-star bad fractions, then commit every outcome.
+    //         pairs into per-star bad fractions, and return a provisional list on every path.
     // ==========================================
-    static void applyAdaptivePairFractionSelection(
+    static ActiveIndicesByChip selectAdaptivePairFractionCandidates(
         int nchip,
         ExposurePSFState& state,
-        const ActiveIndicesByChip& active_indices) {
+        ActiveIndicesByChip active_indices) {
         for (ChipPSFState& chip : state.chips) {
             for (Internal::StarSelectionState& selection : chip.selection) {
                 selection.bad_pair_fraction = 0.0;
@@ -1399,8 +1519,7 @@ namespace PSFModel {
                 pair_decision = "FAIL_OPEN";
                 logAdaptiveHistogram(
                     "PSF_ADAPTIVE_PAIR", pair_result, pair_decision.c_str());
-                commitAdaptivePairSelection(nchip, active_indices, state);
-                return;
+                return active_indices;
             }
             active_star_count += chip_active_count;
         }
@@ -1427,16 +1546,14 @@ namespace PSFModel {
             pair_decision = "FAIL_OPEN";
             logAdaptiveHistogram(
                 "PSF_ADAPTIVE_PAIR", pair_result, pair_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         } catch (const std::length_error&) {
             pair_result.status =
                 Internal::PSFUpperElbowStatus::AllocationFailure;
             pair_decision = "FAIL_OPEN";
             logAdaptiveHistogram(
                 "PSF_ADAPTIVE_PAIR", pair_result, pair_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         }
 
         const Internal::PSFUpperElbowHistogramConfig pair_config = {
@@ -1451,8 +1568,7 @@ namespace PSFModel {
             pair_decision = "FAIL_OPEN";
             logAdaptiveHistogram(
                 "PSF_ADAPTIVE_PAIR", pair_result, pair_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         }
         pair_decision = "APPLY";
         logAdaptiveHistogram(
@@ -1499,8 +1615,7 @@ namespace PSFModel {
                 "PSF_ADAPTIVE_FRACTION",
                 fraction_result,
                 fraction_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         } catch (const std::length_error&) {
             fraction_result.status =
                 Internal::PSFUpperElbowStatus::AllocationFailure;
@@ -1509,8 +1624,7 @@ namespace PSFModel {
                 "PSF_ADAPTIVE_FRACTION",
                 fraction_result,
                 fraction_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         }
 
         std::vector<double> fraction_values;
@@ -1539,8 +1653,7 @@ namespace PSFModel {
                 "PSF_ADAPTIVE_FRACTION",
                 fraction_result,
                 fraction_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         } catch (const std::length_error&) {
             fraction_result.status =
                 Internal::PSFUpperElbowStatus::AllocationFailure;
@@ -1549,8 +1662,7 @@ namespace PSFModel {
                 "PSF_ADAPTIVE_FRACTION",
                 fraction_result,
                 fraction_decision.c_str());
-            commitAdaptivePairSelection(nchip, active_indices, state);
-            return;
+            return active_indices;
         }
 
         bool apply_fraction_cut = false;
@@ -1637,7 +1749,7 @@ namespace PSFModel {
                                      : "KEEP"))
                       << std::endl;
         }
-        commitAdaptivePairSelection(nchip, proposed_indices, state);
+        return proposed_indices;
     }
 
     // ==========================================
@@ -1777,8 +1889,16 @@ namespace PSFModel {
                 }
             }
         }
-        if (quality_valid_count < LensingConfig::psf_exposure_min_candidates) {
+        const auto rejectBeforeGrouping = [&](const char* reason) {
+            if constexpr (LensingConfig::PsfGroupingType == 4) {
+                for (const std::string& image : imageFiles) {
+                    clearMorphologyMap(dirOutput, UniversalUtils::getPrefix(image), reason);
+                }
+            }
             rejectExposureCandidates(state);
+        };
+        if (quality_valid_count < LensingConfig::psf_exposure_min_candidates) {
+            rejectBeforeGrouping("EXPOSURE_BELOW_MINIMUM");
             return;
         }
 
@@ -1822,7 +1942,7 @@ namespace PSFModel {
                 locus_config,
                 locus,
                 &locus_diagnostics)) {
-            rejectExposureCandidates(state);
+            rejectBeforeGrouping("NO_AREA_LOCUS");
             return;
         }
 
@@ -1859,7 +1979,7 @@ namespace PSFModel {
             }
         }
 
-        const ActiveIndicesByChip active_indices =
+        ActiveIndicesByChip active_indices =
             buildMinChiActiveIndices(nchip, state);
         std::size_t minchi_survivor_total = 0;
         for (const std::vector<int>& chip_indices : active_indices) {
@@ -1880,8 +2000,10 @@ namespace PSFModel {
         Internal::populateMinChiSurvivorCountHistogram(
             minchi_survivor_star_areas, locus_diagnostics);
         if constexpr (LensingConfig::PsfGroupingType == 4) {
-            applyAdaptivePairFractionSelection(
-                nchip, state, active_indices);
+            const ActiveIndicesByChip proposed = selectAdaptivePairFractionCandidates(
+                nchip, state, std::move(active_indices));
+            commitAdaptivePairSelection(
+                nchip, imageFiles, dirOutput, proposed, state);
         } else {
             ExposureGroups groups_by_chip;
             if constexpr (LensingConfig::PsfGroupingType == 2) {

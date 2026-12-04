@@ -139,6 +139,19 @@ All other `config/*.hpp` parameters are compiled constants. They are not valid I
 | `config/ProcessRearrConfig.hpp` | Spatial-grid extent, precision, subcatalog partition sizes and derived layout | Spatial partitioning and catalog output format |
 | `config/FDConfig.hpp` | FD estimator mode, binning, jackknife, source and star cuts, compiled DES fields | Scientific interpretation of the FD estimator |
 
+### Stage 5 spatial morphology for Type 4
+
+Set `PsfGroupingType = 4` in `config/LensingConfig.hpp` and rebuild to select this branch. The Pipeline default is `1`. The following two parameters are compiled settings.
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `psf_morphology_neighbors` | `15` | Number of other candidates used for the local median. Use an odd integer of at least 3. |
+| `psf_morphology_sigma_cut` | `4.0` | Positive multiplier of the robust scatter for each morphology cut. |
+
+After the adaptive pair/fraction cuts (including a missing elbow), Type 4 checks each provisional star against the other candidates on its CCD. For both Fourier ellipticity and the normalized two-dimensional power spectrum, it compares the star with its nearest neighbors in detector pixels and with a robust affine fit to candidates outside its tile in a 3 × 3 CCD grid. Each residual has its own per-CCD threshold, the median plus `psf_morphology_sigma_cut × 1.4826 × MAD`. Stage 5 removes a candidate when both spatial comparisons exceed their thresholds for the same feature. A single excess is flagged for inspection. Insufficient spatial support or an undefined threshold prevents rejection by that comparison. The usual minimum retained count and PRESS step follow the morphology check.
+
+The per-CCD diagnostic in `stamps/svg_StarLocus/<chip-prefix>_type4_morphology.svg` maps the four residuals before the minimum-star and PRESS decisions. Hover over a point for its detector coordinates, residual, cut and morphology decision. Amber marks a retained source above one cut, and red marks a rejected source above the plotted cut. A coherent patch of contaminants can influence the local median, so inspect the cross-tile residual panel when a region stands out.
+
 ### Runtime selection and coupled values
 
 `cpp_Standard/include/RuntimeScientificOverrides.hpp` provides mutable shadows of specified compiled constants; `src/RuntimeScientificOverrides.cpp` applies validated INI values to each MPI process. The factory still loads original compiled defaults from configuration headers.

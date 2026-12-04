@@ -1,5 +1,17 @@
 include Makefile
 
+# Exercise the Type 4 selector and the shared PSF selection routines.
+stage5-selection-test: src/process_main/PSFMorphology.o src/process_main/PSFStarSelection.o src/process_main/LinearSolve.o
+	@set -eu; test_dir=$$(mktemp -d /tmp/fq-stage5-selection-XXXXXX); \
+	    trap 'rm -rf "$$test_dir"' EXIT; \
+	    for test in PSFMorphologyTest PSFStarSelectionTest; do \
+	        $(CXX) $(CPPFLAGS) $(filter-out -MMD -MP,$(CXXFLAGS)) $(LDFLAGS) \
+	            "tests/$$test.cpp" $^ $(LDLIBS) -o "$$test_dir/$$test"; \
+	        "$$test_dir/$$test"; \
+	    done
+
+.PHONY: stage5-selection-test
+
 # Configuration-only regression: no MPI runtime or scientific libraries required.
 config-test:
 	@set -eu; test_bin=$$(mktemp /tmp/fq-legacy-config-XXXXXX); \
