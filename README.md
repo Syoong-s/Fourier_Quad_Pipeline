@@ -66,3 +66,6 @@ If you use the scientific software or its products, cite the relevant foundation
 - **Open-Source License:** Repository-authored code, scripts, and documentation are distributed under the [MIT License](LICENSE) (Copyright © 2026 Jun Zhang and Syoong-s).
 - **Third-Party Software:** Scientific libraries and container dependencies retain their respective upstream licenses; consult the [C++ notices](doc/cpp/THIRD_PARTY_NOTICES.md) and [F77 notices](doc/f77/THIRD_PARTY_NOTICES.md).
 - **Reproducibility:** Use a fixed commit or [GitHub Release](https://github.com/Syoong-s/Fourier_Quad_Pipeline/releases). Record the selected implementation, compiler/container image, runtime JSON or INI, edited headers, and input catalogs with scientific outputs.
+
+## 🐙 Related Repositories
+- [GGLens](https://github.com/Syoong-s/GGLens): A pipeline measures the excess surface density (ESD) of galaxy groups from lens catalogs and Fourier_Quad shear catalogs, and make three-component fitting. 
